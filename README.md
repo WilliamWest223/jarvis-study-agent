@@ -1,48 +1,48 @@
-# Jarvis — autonomous study agent
+# Jarvis: autonomous study agent
 
-An AI agent that runs itself every night and keeps my coursework in order
-without me touching it. On a 3 AM schedule it reads my university's Blackboard
-LMS through a **live, already-authenticated browser session**, reconciles what
-it finds against a Notion database, writes me a short briefing, and texts me if
-anything breaks.
+An AI agent that runs on its own every night and keeps my coursework in order
+without me touching it. At 3 AM it reads my university's Blackboard LMS through
+a **live browser session that's already signed in**, checks what it finds
+against a Notion database, writes me a short briefing, and texts me if anything
+breaks.
 
-Built by William West. This repository is a **sanitized template** — the
-account IDs, phone number, and course list from my own setup are replaced with
-placeholders so the design can be read and reused.
+Built by William West. This repo is a **sanitized template**. The account IDs,
+phone number, and course list from my own setup are swapped for placeholders so
+the design can be read and reused.
 
 ## Why it's built this way
 
-The interesting problems here weren't "scrape a page" — they were everything
-around doing it unattended, safely, against a system actively hostile to
-automation.
+Scraping a page wasn't the hard part. The hard part was running it unattended,
+and safely, against a system that really doesn't want to be automated.
 
 - **It's an agent, not a script.** The core (`skill/assignment-tracker.md`) is a
-  [Model Context Protocol](https://modelcontextprotocol.io) skill: a set of
-  tools and instructions a model executes, deciding what to do at each step,
-  rather than a fixed sequence of clicks. Swapping the LMS or the destination is
-  an edit to the instructions, not a rewrite.
+  [Model Context Protocol](https://modelcontextprotocol.io) skill. That means
+  it's a set of tools and instructions that a model works through, deciding
+  what to do at each step, instead of a fixed sequence of clicks. Switching to a
+  different LMS or a different destination is an edit to the instructions, not
+  a rewrite.
 
-- **It beats SSO the only way that actually works.** University Blackboard sits
-  behind Shibboleth single sign-on and MFA, which kills headless scrapers. So
-  instead of fighting the login, the agent drives my *own* signed-in Chrome over
-  MCP and calls Blackboard's internal gradebook API from inside the page —
-  reaching the Angular `$http` service straight off the DOM. No credentials are
-  ever handled by the agent.
+- **It doesn't fight the login.** The university's Blackboard sits behind
+  Shibboleth single sign-on and MFA, and that kills headless scrapers. So the
+  agent drives my *own* signed-in Chrome over MCP and calls Blackboard's
+  internal gradebook API from inside the page, pulling the Angular `$http`
+  service straight off the DOM. The agent never handles credentials.
 
-- **It syncs like a human would, not a dumb importer.** New assignments are
-  reconciled against Notion by **name *and* due date** — courses reuse
-  assignment titles across sections and semesters, so naïve name matching
-  silently drops real work. Existing pages are never overwritten, because they
-  hold my hand-written study notes.
+- **It matches assignments on more than the name.** New assignments are checked
+  against Notion by **name *and* due date**. Courses reuse assignment titles
+  across sections and semesters, so matching on the name alone quietly drops
+  real work. It never overwrites an existing page, because those hold study
+  notes I wrote myself.
 
-- **Dates are handled correctly.** Deadlines are normalized to local time with
-  DST in mind — Blackboard stores 11:59 PM due times as early-morning UTC the
-  next day, so a fixed offset would file them on the wrong day half the year.
+- **Dates come out right.** Deadlines are converted to local time with DST
+  taken into account. Blackboard stores an 11:59 PM due time as early morning
+  UTC the next day, so a fixed offset would put it on the wrong day for half the
+  year.
 
-- **It fails safe.** Expired session, API error, Notion down — the agent sends
-  me one text and stops. It has a hard rule never to type a password or attempt
-  a login bypass. An autonomous agent that touches a school account has to be
-  trustworthy first and clever second.
+- **It fails safe.** If the session expired, an API call errored, or Notion is
+  down, the agent sends me one text and stops. It has a hard rule to never type
+  a password or try to get around a login. Something that runs on its own
+  against a school account has to be trustworthy before it gets to be clever.
 
 ## What's here
 
@@ -51,9 +51,10 @@ skill/assignment-tracker.md   the MCP agent skill (the real brain) — templated
 auto_scraper.py               a Playwright fallback for basic-auth institutions
 ```
 
-The MCP skill is the primary, production path. `auto_scraper.py` is a
-standalone Playwright scraper kept as a fallback for schools that don't use SSO;
-it reuses an existing Chrome profile and falls back to env-var credentials.
+The MCP skill is the main path and the one used in production.
+`auto_scraper.py` is a standalone Playwright scraper I kept as a fallback for
+schools that don't use SSO. It reuses an existing Chrome profile and falls back
+to credentials from environment variables.
 
 ## Stack
 
@@ -64,8 +65,8 @@ it reuses an existing Chrome profile and falls back to env-var credentials.
 
 Fill in the placeholders in `skill/assignment-tracker.md`
 (`<BLACKBOARD_BASE_URL>`, `<YOUR_PHONE>`, the Notion IDs, and your course list),
-register it with an MCP-capable agent runner, and schedule a nightly run. For
-the fallback scraper:
+register it with an agent runner that supports MCP, and schedule it to run
+nightly. For the fallback scraper:
 
 ```bash
 pip install playwright && playwright install chromium
@@ -74,4 +75,4 @@ BB_URL="https://blackboard.youruniversity.edu" python auto_scraper.py
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
