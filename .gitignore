@@ -4,3 +4,9 @@ __pycache__/
 run_log.json
 blackboard_dump.json
 .DS_Store
+
+# project-scaffold
+CLAUDE.local.md
+.claude/settings.local.json
+.hnic/
+.venv/
