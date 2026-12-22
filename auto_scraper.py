@@ -72,6 +72,27 @@ def normalize_date(raw: str) -> str:
     return raw
 
 
+LOGIN_INDICATORS = ("login", "shibboleth", "cas", "saml", "auth", "signin", "sign-in")
+MANUAL_LOGIN_SECONDS = 300
+
+
+def is_login_url(url: str) -> bool:
+    return any(k in url.lower() for k in LOGIN_INDICATORS)
+
+
+async def wait_for_manual_login(page, seconds: int = MANUAL_LOGIN_SECONDS) -> bool:
+    """First run with JARVIS_HEADLESS=0: keep the window open while the user signs in (password, MFA)."""
+    print(f"[ACTION] Sign in to Blackboard in the open window. Waiting up to {seconds // 60} minutes …")
+    for _ in range(seconds // 2):
+        if page.is_closed():
+            return False
+        if page.url.startswith(BB_BASE) and not is_login_url(page.url):
+            print("[INFO] Signed in. The session is saved for later headless runs.")
+            return True
+        await asyncio.sleep(2)
+    return False
+
+
 async def try_login(page, base_url: str):
     """Attempt a basic-auth login if credentials are available."""
     if not BB_USER or not BB_PASS:
@@ -269,10 +290,11 @@ async def run() -> dict:
         print(f"[INFO] Landed on: {landed}")
 
         # ── Login wall check ──────────────────────────────────────────────────
-        login_indicators = ["login", "shibboleth", "cas", "saml", "auth", "signin", "sign-in"]
-        if any(k in landed.lower() for k in login_indicators):
+        if is_login_url(landed):
             print("[WARN] Hit a login page. Attempting credential-based login …")
             logged_in = await try_login(page, BB_BASE)
+            if not logged_in and used_profile and not HEADLESS:
+                logged_in = await wait_for_manual_login(page)
             if not logged_in:
                 error_msg = (
                     "Redirected to login page. No active Chrome session and no "
