@@ -3,13 +3,17 @@ auto_scraper.py — Blackboard Assignment Scraper  (Protocol A — Monday Deep R
 Generated: 2026-04-06
 ─────────────────────────────────────────────────────────────────────────────
 Strategy (in order of preference):
-  1. Launch Chrome with the user's persistent profile to reuse an active
-     Blackboard session (avoids SSO / MFA re-auth).
+  1. Launch Chromium with a dedicated persistent profile (never your everyday
+     Chrome profile) to reuse a Blackboard session across runs. Sign in once
+     with JARVIS_HEADLESS=0, then scheduled runs stay signed in.
   2. Fall back to a headless Chromium context (will hit the login wall unless
      BB_USERNAME / BB_PASSWORD env-vars are set for basic-auth institutions).
 
 Output:  blackboard_dump.json  (same directory as this script)
 Env vars (all optional):
+  JARVIS_CHROME_PROFILE – profile directory
+                 (default: ~/.jarvis-study-agent/chrome-profile)
+  JARVIS_HEADLESS – set to 0 to show the browser, e.g. for the first sign-in
   BB_URL       – your institution's Blackboard base URL
                  e.g. https://blackboard.myuniversity.edu
   BB_USERNAME  – Blackboard username (only used in fallback mode)
@@ -36,7 +40,11 @@ BB_BASE = os.environ.get("BB_URL", "https://blackboard.com").rstrip("/")
 BB_USER = os.environ.get("BB_USERNAME", "")
 BB_PASS = os.environ.get("BB_PASSWORD", "")
 OUTPUT  = Path(__file__).parent / "blackboard_dump.json"
-CHROME_PROFILE = Path.home() / "Library/Application Support/Google/Chrome"
+CHROME_PROFILE = Path(
+    os.environ.get("JARVIS_CHROME_PROFILE")
+    or Path.home() / ".jarvis-study-agent" / "chrome-profile"
+).expanduser()
+HEADLESS = os.environ.get("JARVIS_HEADLESS", "1") != "0"
 TIMEOUT = 30_000   # ms
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -62,6 +70,27 @@ def normalize_date(raw: str) -> str:
         except ValueError:
             continue
     return raw
+
+
+LOGIN_INDICATORS = ("login", "shibboleth", "cas", "saml", "auth", "signin", "sign-in")
+MANUAL_LOGIN_SECONDS = 300
+
+
+def is_login_url(url: str) -> bool:
+    return any(k in url.lower() for k in LOGIN_INDICATORS)
+
+
+async def wait_for_manual_login(page, seconds: int = MANUAL_LOGIN_SECONDS) -> bool:
+    """First run with JARVIS_HEADLESS=0: keep the window open while the user signs in (password, MFA)."""
+    print(f"[ACTION] Sign in to Blackboard in the open window. Waiting up to {seconds // 60} minutes …")
+    for _ in range(seconds // 2):
+        if page.is_closed():
+            return False
+        if page.url.startswith(BB_BASE) and not is_login_url(page.url):
+            print("[INFO] Signed in. The session is saved for later headless runs.")
+            return True
+        await asyncio.sleep(2)
+    return False
 
 
 async def try_login(page, base_url: str):
@@ -220,27 +249,26 @@ async def run() -> dict:
         browser_obj = None
         used_profile = False
 
-        # ── Attempt 1: Use the user's Chrome profile ─────────────────────────
-        if CHROME_PROFILE.exists():
-            try:
-                context = await pw.chromium.launch_persistent_context(
-                    user_data_dir=str(CHROME_PROFILE),
-                    headless=True,
-                    args=["--no-sandbox", "--disable-dev-shm-usage",
-                          "--disable-extensions"],
-                    timeout=TIMEOUT,
-                )
-                used_profile = True
-                print("[INFO] Using existing Chrome profile.")
-            except Exception as e:
-                print(f"[WARN] Chrome profile launch failed: {e}")
-                context = None
+        # ── Attempt 1: Use the dedicated persistent profile ──────────────────
+        try:
+            CHROME_PROFILE.mkdir(parents=True, exist_ok=True)
+            context = await pw.chromium.launch_persistent_context(
+                user_data_dir=str(CHROME_PROFILE),
+                headless=HEADLESS,
+                args=["--disable-dev-shm-usage", "--disable-extensions"],
+                timeout=TIMEOUT,
+            )
+            used_profile = True
+            print(f"[INFO] Using dedicated profile: {CHROME_PROFILE}")
+        except Exception as e:
+            print(f"[WARN] Persistent profile launch failed: {e}")
+            context = None
 
         # ── Attempt 2: Fresh headless browser ────────────────────────────────
         if context is None:
             browser_obj = await pw.chromium.launch(
                 headless=True,
-                args=["--no-sandbox", "--disable-dev-shm-usage"],
+                args=["--disable-dev-shm-usage"],
             )
             context = await browser_obj.new_context()
             print("[INFO] Using fresh headless browser context.")
@@ -262,10 +290,11 @@ async def run() -> dict:
         print(f"[INFO] Landed on: {landed}")
 
         # ── Login wall check ──────────────────────────────────────────────────
-        login_indicators = ["login", "shibboleth", "cas", "saml", "auth", "signin", "sign-in"]
-        if any(k in landed.lower() for k in login_indicators):
+        if is_login_url(landed):
             print("[WARN] Hit a login page. Attempting credential-based login …")
             logged_in = await try_login(page, BB_BASE)
+            if not logged_in and used_profile and not HEADLESS:
+                logged_in = await wait_for_manual_login(page)
             if not logged_in:
                 error_msg = (
                     "Redirected to login page. No active Chrome session and no "
@@ -305,8 +334,8 @@ async def run() -> dict:
 
 def main():
     print("=" * 60)
-    print(f"auto_scraper.py  |  Monday Deep Run")
-    print(f"Run time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S EDT')}")
+    print("auto_scraper.py  |  Monday Deep Run")
+    print(f"Run time: {datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S %Z')}")
     print(f"Target:   {BB_BASE}")
     print("=" * 60)
 
@@ -321,7 +350,7 @@ def main():
         "items":           outcome["items"],
     }
 
-    OUTPUT.write_text(json.dumps(payload, indent=2, ensure_ascii=False))
+    OUTPUT.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\n[OK] Saved to {OUTPUT}")
 
     if outcome.get("error"):

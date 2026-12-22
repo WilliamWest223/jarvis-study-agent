@@ -68,9 +68,14 @@ register it with an MCP-capable agent runner, and schedule a nightly run. For
 the fallback scraper:
 
 ```bash
-pip install playwright && playwright install chromium
-BB_URL="https://blackboard.youruniversity.edu" python auto_scraper.py
+pip install -r requirements.txt && playwright install chromium
+BB_URL="https://blackboard.youruniversity.edu" JARVIS_HEADLESS=0 python auto_scraper.py  # first run: sign in
+BB_URL="https://blackboard.youruniversity.edu" python auto_scraper.py                    # later runs: headless
 ```
+
+The scraper uses its own browser profile (`~/.jarvis-study-agent/chrome-profile`,
+override with `JARVIS_CHROME_PROFILE`), not your everyday Chrome profile, so it
+never sees your other logged-in sites and does not conflict with a running Chrome.
 
 ## License
 
