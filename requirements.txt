@@ -1,0 +1,2 @@
+# Only third-party import in auto_scraper.py (everything else is standard library)
+playwright
